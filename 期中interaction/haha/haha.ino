@@ -1,3 +1,7 @@
+/*
+  請先依照"期中作品說明.pdf"中的第八點"執行步驟說明"完成前四步
+  後再切到"shs.pde"檔案
+*/
 
 /*
   Joystick Rhythm Master

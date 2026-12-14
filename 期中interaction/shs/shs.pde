@@ -1,7 +1,13 @@
-
+// ==========================================
+// 如果"haha.ino"的程式碼已成功傳輸至開發版上，再來操作這個檔案
+// 執行前，請下載Sound Library後先執行，並依下方視窗Available Serial Ports:中選擇對應的序列埠
+// 並更改第30行程式碼中的數字"int serialPortIndex = 0"(序列埠由上到下對應數字0、1、2、3...);
+// 成功後，下方視窗會出現Arduino connected.即可遊玩(如未成功，請參考期中作品說明.pdf第八點，第五步之後)
+// ==========================================
 import processing.sound.*;
 import processing.serial.*;
 import java.util.ArrayList;
+import java.util.Comparator;
 
 // ==========================================
 // JOYSTICK RHYTHM MASTER
@@ -15,15 +21,31 @@ final int SCREEN_H = 680;
 final int MENU = 0;
 final int PLAYING = 1;
 final int RESULT = 2;
+final int LEADERBOARD = 3;
 
 int gameState = MENU;
 
 // ==========================================
-// Arduino Serial 設定
+// 排行榜設定（依歌曲與難度分開）
 // ==========================================
 
+ArrayList<ScoreRecord> leaderboard =
+  new ArrayList<ScoreRecord>();
+
+final int MAX_RECORDS_PER_CATEGORY = 10;
+
+String leaderboardPath;
+
+int leaderboardSongIndex = 0;
+int leaderboardDifficulty = 0;
+
+boolean scoreSaved = false;
+
+// ==========================================
+// Arduino Serial 設定
+// ==========================================
 Serial port;
-int serialPortIndex = 0;
+int serialPortIndex = 2;
 
 // ==========================================
 // 音樂設定
@@ -186,6 +208,12 @@ void setup() {
 
   textAlign(CENTER, CENTER);
 
+  // 排行榜檔案固定存放在 Processing 專案資料夾
+  leaderboardPath = sketchPath("leaderboard.txt");
+  println("Leaderboard file location:");
+  println(leaderboardPath);
+  loadLeaderboard();
+
   // 載入歌曲
   songs = new SoundFile[3];
 
@@ -245,6 +273,10 @@ void draw() {
   } else if (gameState == RESULT) {
 
     drawResult();
+
+  } else if (gameState == LEADERBOARD) {
+
+    drawLeaderboard();
 
   }
 }
@@ -340,6 +372,12 @@ void drawMenu() {
     width / 2,
     620
   );
+
+  text(
+    "PRESS 'L' TO VIEW LEADERBOARD",
+    width / 2,
+    650
+  );
 }
 
 // ==========================================
@@ -347,6 +385,8 @@ void drawMenu() {
 // ==========================================
 
 void startGame() {
+
+  scoreSaved = false;
 
   score = 0;
 
@@ -1094,7 +1134,267 @@ void endGame() {
 
   sendArduino("BUZZER_OFF");
 
+  // 每場遊戲只儲存一次，並依照目前歌曲與難度分類
+  if (!scoreSaved) {
+    addLeaderboardRecord(
+      score,
+      songIndex,
+      difficulty,
+      maxCombo
+    );
+    scoreSaved = true;
+  }
+
   gameState = RESULT;
+}
+
+// ==========================================
+// 排行榜畫面
+// 左右切換歌曲，上下切換難度
+// ==========================================
+
+void drawLeaderboard() {
+
+  background(20, 24, 40);
+
+  fill(255, 215, 70);
+  textSize(34);
+  text("LEADERBOARD", width / 2, 65);
+
+  fill(255, 210, 80);
+  textSize(17);
+  text("SONG", width / 2, 125);
+
+  fill(255);
+  textSize(21);
+  text(songNames[leaderboardSongIndex], width / 2, 158);
+
+  fill(255, 210, 80);
+  textSize(17);
+  text("DIFFICULTY", width / 2, 205);
+
+  fill(255);
+  textSize(21);
+  text(difficultyNames[leaderboardDifficulty], width / 2, 238);
+
+  fill(160, 180, 220);
+  textSize(13);
+  text("LEFT / RIGHT : CHANGE SONG", width / 2, 275);
+  text("UP / DOWN : CHANGE DIFFICULTY", width / 2, 297);
+
+  stroke(90, 105, 140);
+  line(55, 325, 545, 325);
+  noStroke();
+
+  fill(255, 215, 70);
+  textSize(15);
+  text("RANK", 75, 350);
+  text("SCORE", 205, 350);
+  text("MAX COMBO", 350, 350);
+
+  ArrayList<ScoreRecord> categoryRecords =
+    getCategoryRecords(leaderboardSongIndex, leaderboardDifficulty);
+
+  if (categoryRecords.size() == 0) {
+    fill(170, 180, 200);
+    textSize(18);
+    text("NO RECORDS YET", width / 2, 430);
+  } else {
+    for (int i = 0; i < categoryRecords.size(); i++) {
+      ScoreRecord record = categoryRecords.get(i);
+      float y = 385 + i * 25;
+
+      if (i == 0) {
+        fill(255, 215, 70);
+      } else {
+        fill(235);
+      }
+
+      textSize(16);
+      text(i + 1, 75, y);
+      text(record.score, 205, y);
+      text(record.maxCombo, 350, y);
+    }
+  }
+
+  fill(160, 170, 190);
+  textSize(14);
+  text("PRESS JOYSTICK OR 'ENTER' TO RETURN", width / 2, 650);
+}
+
+// 取得指定歌曲與難度的排行榜資料
+ArrayList<ScoreRecord> getCategoryRecords(int song, int diff) {
+
+  ArrayList<ScoreRecord> result =
+    new ArrayList<ScoreRecord>();
+
+  for (ScoreRecord record : leaderboard) {
+    if (record.songIndex == song &&
+        record.difficultyIndex == diff) {
+      result.add(record);
+    }
+  }
+
+  return result;
+}
+
+// 載入排行榜
+void loadLeaderboard() {
+
+  leaderboard.clear();
+
+  String[] lines = loadStrings(leaderboardPath);
+
+  if (lines == null) {
+    println("No leaderboard file found. A new one will be created after the first completed game.");
+    return;
+  }
+
+  for (String line : lines) {
+    String[] parts = splitTokens(trim(line), "|");
+
+    if (parts.length < 4) {
+      continue;
+    }
+
+    try {
+      int loadedScore = int(parts[0]);
+      int loadedSong = parseSongIndex(parts[1]);
+      int loadedDifficulty = parseDifficultyIndex(parts[2]);
+      int loadedMaxCombo = int(parts[3]);
+
+      if (loadedSong >= 0 && loadedSong < songNames.length &&
+          loadedDifficulty >= 0 && loadedDifficulty < difficultyNames.length) {
+        leaderboard.add(new ScoreRecord(
+          loadedScore,
+          loadedSong,
+          loadedDifficulty,
+          loadedMaxCombo
+        ));
+      }
+    } catch(Exception e) {
+      println("Skipped invalid leaderboard row: " + line);
+    }
+  }
+
+  sortAndTrimLeaderboard();
+  println("Leaderboard loaded. Total records: " + leaderboard.size());
+}
+
+// 支援讀取舊版以歌曲名稱儲存的排行榜
+int parseSongIndex(String value) {
+
+  try {
+    return Integer.parseInt(value);
+  } catch(Exception e) {
+    for (int i = 0; i < songNames.length; i++) {
+      if (songNames[i].equals(value)) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+// 支援讀取舊版以難度名稱儲存的排行榜
+int parseDifficultyIndex(String value) {
+
+  try {
+    return Integer.parseInt(value);
+  } catch(Exception e) {
+    for (int i = 0; i < difficultyNames.length; i++) {
+      if (difficultyNames[i].equalsIgnoreCase(value)) {
+        return i;
+      }
+    }
+  }
+
+  return -1;
+}
+
+// 新增成績
+void addLeaderboardRecord(
+  int newScore,
+  int song,
+  int diff,
+  int newMaxCombo
+) {
+
+  leaderboard.add(new ScoreRecord(
+    newScore,
+    song,
+    diff,
+    newMaxCombo
+  ));
+
+  sortAndTrimLeaderboard();
+  saveLeaderboard();
+}
+
+// 各分類分別依分數排序，每組只保留前 10 名
+void sortAndTrimLeaderboard() {
+
+  ArrayList<ScoreRecord> trimmed =
+    new ArrayList<ScoreRecord>();
+
+  for (int song = 0; song < songNames.length; song++) {
+    for (int diff = 0; diff < difficultyNames.length; diff++) {
+
+      ArrayList<ScoreRecord> category =
+        getCategoryRecords(song, diff);
+
+      category.sort(new Comparator<ScoreRecord>() {
+        public int compare(ScoreRecord a, ScoreRecord b) {
+          if (b.score != a.score) {
+            return b.score - a.score;
+          }
+          return b.maxCombo - a.maxCombo;
+        }
+      });
+
+      int limit = min(category.size(), MAX_RECORDS_PER_CATEGORY);
+      for (int i = 0; i < limit; i++) {
+        trimmed.add(category.get(i));
+      }
+    }
+  }
+
+  leaderboard.clear();
+  leaderboard.addAll(trimmed);
+
+  // 全部紀錄依歌曲、難度及分數整理，確保畫面顯示順序穩定
+  leaderboard.sort(new Comparator<ScoreRecord>() {
+    public int compare(ScoreRecord a, ScoreRecord b) {
+      if (a.songIndex != b.songIndex) {
+        return a.songIndex - b.songIndex;
+      }
+      if (a.difficultyIndex != b.difficultyIndex) {
+        return a.difficultyIndex - b.difficultyIndex;
+      }
+      if (a.score != b.score) {
+        return b.score - a.score;
+      }
+      return b.maxCombo - a.maxCombo;
+    }
+  });
+}
+
+// 儲存排行榜至專案資料夾 leaderboard.txt
+void saveLeaderboard() {
+
+  String[] lines = new String[leaderboard.size()];
+
+  for (int i = 0; i < leaderboard.size(); i++) {
+    ScoreRecord record = leaderboard.get(i);
+    lines[i] = record.score + "|" +
+      record.songIndex + "|" +
+      record.difficultyIndex + "|" +
+      record.maxCombo;
+  }
+
+  saveStrings(leaderboardPath, lines);
+  println("Leaderboard saved successfully.");
 }
 
 // ==========================================
@@ -1175,7 +1475,7 @@ void drawResult() {
   textSize(18);
 
   text(
-    "PRESS JOYSTICK OR 'ENTER' TO RETURN",
+    "PRESS JOYSTICK OR 'ENTER' TO VIEW LEADERBOARD",
     width / 2,
     570
   );
@@ -1303,6 +1603,30 @@ void handleDirection(int lane) {
 
     checkHit(lane);
 
+  } else if (gameState == LEADERBOARD) {
+
+    if (lane == 0) {
+      leaderboardSongIndex--;
+      if (leaderboardSongIndex < 0) {
+        leaderboardSongIndex = songNames.length - 1;
+      }
+    } else if (lane == 3) {
+      leaderboardSongIndex++;
+      if (leaderboardSongIndex >= songNames.length) {
+        leaderboardSongIndex = 0;
+      }
+    } else if (lane == 2) {
+      leaderboardDifficulty++;
+      if (leaderboardDifficulty >= difficultyNames.length) {
+        leaderboardDifficulty = 0;
+      }
+    } else if (lane == 1) {
+      leaderboardDifficulty--;
+      if (leaderboardDifficulty < 0) {
+        leaderboardDifficulty = difficultyNames.length - 1;
+      }
+    }
+
   }
 }
 
@@ -1322,6 +1646,14 @@ void handleSelect() {
 
   } else if (gameState == RESULT) {
 
+    // 結算畫面按下 SELECT，進入本次遊戲所屬的排行榜
+    leaderboardSongIndex = songIndex;
+    leaderboardDifficulty = difficulty;
+    gameState = LEADERBOARD;
+
+  } else if (gameState == LEADERBOARD) {
+
+    // 排行榜畫面按下 SELECT，返回主選單
     returnToMenu();
 
   }
@@ -1332,6 +1664,14 @@ void handleSelect() {
 // ==========================================
 
 void keyPressed() {
+
+  // 在主選單按 L 開啟排行榜
+  if ((key == 'l' || key == 'L') && gameState == MENU) {
+    leaderboardSongIndex = songIndex;
+    leaderboardDifficulty = difficulty;
+    gameState = LEADERBOARD;
+    return;
+  }
 
   if (keyCode == LEFT) {
 
@@ -1457,5 +1797,29 @@ class BonusText {
 
     startTime = millis();
 
+  }
+}
+
+// ==========================================
+// 排行榜紀錄類別
+// ==========================================
+
+class ScoreRecord {
+
+  int score;
+  int songIndex;
+  int difficultyIndex;
+  int maxCombo;
+
+  ScoreRecord(
+    int score,
+    int songIndex,
+    int difficultyIndex,
+    int maxCombo
+  ) {
+    this.score = score;
+    this.songIndex = songIndex;
+    this.difficultyIndex = difficultyIndex;
+    this.maxCombo = maxCombo;
   }
 }
