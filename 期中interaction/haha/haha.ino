@@ -1,6 +1,6 @@
 /*
   請先依照"期中作品說明.pdf"中的第八點"執行步驟說明"完成前四步
-  後再切到"shs.pde"檔案
+  後再切到 Processing 的 shs.pde 檔案
 */
 
 /*
@@ -17,6 +17,7 @@
   Serial: 9600
 
   只有每 5 次 Combo 播放特殊音效
+  新增 RELEASE 訊息，讓 Processing 判斷搖桿是否放開
 */
 
 const int JOY_X = A0;
@@ -130,7 +131,8 @@ void readJoystick() {
   int x = analogRead(JOY_X);
   int y = analogRead(JOY_Y);
 
-  Direction newDirection = CENTER;
+  // 預設維持原方向，避免搖桿位於死區邊緣時誤判放開
+  Direction newDirection = currentDirection;
 
   if (y < LOW_THRESHOLD) {
     newDirection = UP;
@@ -144,22 +146,26 @@ void readJoystick() {
   else if (x > HIGH_THRESHOLD) {
     newDirection = RIGHT;
   }
-
-  if (currentDirection == CENTER &&
-      newDirection != CENTER) {
-
-    sendDirection(newDirection);
-
-    currentDirection = newDirection;
-
+  else if (x > CENTER_LOW &&
+           x < CENTER_HIGH &&
+           y > CENTER_LOW &&
+           y < CENTER_HIGH) {
+    newDirection = CENTER;
   }
 
-  if (x > CENTER_LOW &&
-      x < CENTER_HIGH &&
-      y > CENTER_LOW &&
-      y < CENTER_HIGH) {
+  // 方向改變時才傳送訊息
+  if (newDirection != currentDirection) {
 
-    currentDirection = CENTER;
+    if (newDirection == CENTER) {
+      // 搖桿回到中央，代表放開方向
+      Serial.println("RELEASE");
+    }
+    else {
+      // 傳送新的方向；直接換方向時也會更新 Processing 的按住狀態
+      sendDirection(newDirection);
+    }
+
+    currentDirection = newDirection;
 
   }
 

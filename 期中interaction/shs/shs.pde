@@ -154,6 +154,18 @@ int[] badWindows = {
 
 ArrayList<Note> notes = new ArrayList<Note>();
 
+// 長按音符設定：每 300 毫秒判定一次，持續 1200 毫秒
+final int HOLD_TICK_MS = 300;
+final int HOLD_DURATION_MS = 1200;
+final int HOLD_NOTE_INTERVAL = 8;
+
+Note activeHoldNote = null;
+int activeHoldRating = -1;
+int nextHoldTickTime = 0;
+int holdEndTime = 0;
+int heldLane = -1;
+boolean[] keyDown = new boolean[4];
+
 float laneTop = 160;
 float judgmentY = 540;
 
@@ -403,6 +415,13 @@ void startGame() {
 
   notes.clear();
 
+  activeHoldNote = null;
+  activeHoldRating = -1;
+  heldLane = -1;
+  for (int i = 0; i < keyDown.length; i++) {
+    keyDown[i] = false;
+  }
+
   // 產生箭頭
   generateNotes();
 
@@ -431,7 +450,7 @@ void generateNotes() {
 
   float stepTime = 0;
 
-  // 箭頭間隔只由難度決定
+  // 箭頭間隔只由難度決定（保留原本設定）
   if (difficulty == 0) {
 
     // 簡單：每 2 拍一次
@@ -449,10 +468,10 @@ void generateNotes() {
 
   }
 
-  int patternLength =
-    songPatterns[songIndex].length;
-
+  int patternLength = songPatterns[songIndex].length;
   int patternIndex = 0;
+  int generatedNoteCount = 0;
+  float nextAllowedTime = 0;
 
   // 第一個箭頭的目標時間
   float firstTargetTime =
@@ -466,17 +485,27 @@ void generateNotes() {
     target += stepTime
   ) {
 
-    int lane =
-      songPatterns[songIndex][patternIndex];
-
-    notes.add(
-      new Note(lane, target)
-    );
-
+    int lane = songPatterns[songIndex][patternIndex];
     patternIndex++;
-
     if (patternIndex >= patternLength) {
       patternIndex = 0;
+    }
+
+    // 長按期間及結束判定前，暫停產生下一個箭頭，避免操作衝突
+    if (target < nextAllowedTime) {
+      continue;
+    }
+
+    // 每 8 個實際產生的箭頭安排 1 個長按箭頭
+    boolean isHold =
+      (generatedNoteCount % HOLD_NOTE_INTERVAL == HOLD_NOTE_INTERVAL - 1);
+
+    notes.add(new Note(lane, target, isHold));
+    generatedNoteCount++;
+
+    if (isHold) {
+      nextAllowedTime =
+        target + HOLD_DURATION_MS + badWindows[difficulty] + stepTime;
     }
   }
 }
@@ -491,6 +520,8 @@ void drawGame() {
 
   int songElapsed =
     millis() - musicStartTime;
+
+  updateHold(songElapsed);
 
   drawInformation(songElapsed);
 
@@ -672,27 +703,61 @@ void drawNotes(int elapsed) {
       continue;
     }
 
-    float timeDifference =
-      n.targetTime - elapsed;
-
-    float y =
-      judgmentY -
-      (timeDifference /
-      approachTimes[difficulty]) *
+    float timeDifference = n.targetTime - elapsed;
+    float y = judgmentY -
+      (timeDifference / approachTimes[difficulty]) *
       (judgmentY - laneTop);
 
-    if (
-      y < laneTop - 30 ||
-      y > judgmentY + 40
-    ) {
-      continue;
-    }
+    if (n.holdNote) {
 
-    drawDirectionalArrow(
-      laneX[n.lane],
-      y,
-      n.lane
-    );
+      float endY = judgmentY -
+        ((n.targetTime + HOLD_DURATION_MS - elapsed) /
+        approachTimes[difficulty]) *
+        (judgmentY - laneTop);
+
+      // 長按音符以箭頭加上垂直長條呈現
+      float headY = n.holdStarted ? judgmentY : y;
+      float tailY = endY;
+
+      // 以整段長條的上下邊界判斷是否離開畫面。
+      // 舊版只檢查 tailY，會在長按箭頭尚未抵達判定線前
+      // 把整個長按音符隱藏，因此畫面看不到長按箭頭。
+      float rawBarTop = min(headY, tailY);
+      float rawBarBottom = max(headY, tailY);
+
+      if (rawBarBottom < laneTop - 45 ||
+          rawBarTop > judgmentY + 45) {
+        continue;
+      }
+
+      float barTop = max(laneTop - 35, rawBarTop);
+      float barBottom = min(judgmentY + 35, rawBarBottom);
+
+      noStroke();
+      fill(laneColors[n.lane], 150);
+      rectMode(CENTER);
+      rect(laneX[n.lane], (barTop + barBottom) / 2,
+        18, max(8, barBottom - barTop), 9);
+      rectMode(CORNER);
+
+      if (!n.holdStarted) {
+        drawDirectionalArrow(laneX[n.lane], y, n.lane);
+      } else {
+        drawDirectionalArrow(laneX[n.lane], judgmentY, n.lane);
+      }
+
+      fill(255);
+      textSize(11);
+      text("HOLD", laneX[n.lane], max(laneTop - 20, barTop - 10));
+
+    } else {
+
+      if (y < laneTop - 30 || y > judgmentY + 40) {
+        continue;
+      }
+
+      drawDirectionalArrow(laneX[n.lane], y, n.lane);
+    }
   }
 }
 
@@ -760,146 +825,164 @@ void drawDirectionalArrow(
 
 void checkHit(int lane) {
 
-  if (
-    gameState != PLAYING ||
-    !musicStarted
-  ) {
+  if (gameState != PLAYING || !musicStarted) {
     return;
   }
 
-  int elapsed =
-    millis() - musicStartTime;
+  // 長按進行中時，必須維持同一方向，不能用其他方向代替
+  if (activeHoldNote != null && lane != activeHoldNote.lane) {
+    return;
+  }
 
+  int elapsed = millis() - musicStartTime;
   Note closestNote = null;
+  float closestDifference = Float.MAX_VALUE;
 
-  float closestDifference =
-    Float.MAX_VALUE;
-
-  // 找出同一軌道中最近的箭頭
   for (Note n : notes) {
-
-    if (
-      n.judged ||
-      n.lane != lane
-    ) {
+    if (n.judged || n.holdStarted || n.lane != lane) {
       continue;
     }
 
-    float difference =
-      abs(elapsed - n.targetTime);
-
-    if (
-      difference <= badWindows[difficulty] &&
-      difference < closestDifference
-    ) {
-
+    float difference = abs(elapsed - n.targetTime);
+    if (difference <= badWindows[difficulty] &&
+        difference < closestDifference) {
       closestDifference = difference;
       closestNote = n;
-
     }
   }
 
-  // 沒有可判定的箭頭
   if (closestNote == null) {
     return;
   }
 
-  closestNote.judged = true;
+  int rating;
+  if (closestDifference <= perfectWindows[difficulty]) {
+    rating = 0; // PERFECT
+  } else if (closestDifference <= goodWindows[difficulty]) {
+    rating = 1; // GREAT
+  } else {
+    rating = 2; // GOOD
+  }
 
-  // ==========================================
-  // PERFECT
-  // ==========================================
+  if (closestNote.holdNote) {
 
-  if (
-    closestDifference <=
-    perfectWindows[difficulty]
-  ) {
+    // 長按開始：先依按下時機評定一次，後續全部沿用這個評級
+    closestNote.holdStarted = true;
+    activeHoldNote = closestNote;
+    activeHoldRating = rating;
+    nextHoldTickTime = (int)closestNote.targetTime + HOLD_TICK_MS;
+    holdEndTime = (int)closestNote.targetTime + HOLD_DURATION_MS;
+
+    applyRating(lane, rating);
+
+  } else {
+
+    closestNote.judged = true;
+    applyRating(lane, rating);
+
+  }
+}
+
+// ==========================================
+// 套用一次評級（一般箭頭與長按箭頭共用）
+// rating: 0=PERFECT、1=GREAT、2=GOOD
+// ==========================================
+
+void applyRating(int lane, int rating) {
+
+  if (rating == 0) {
 
     perfectCount++;
-
     combo++;
 
     if (combo > maxCombo) {
       maxCombo = combo;
     }
 
-    // 第 1~5 次 PERFECT：100 分
-    // 第 6~10 次 PERFECT：110 分
-    // 第 11~15 次 PERFECT：120 分
-    int currentScore =
-      100 + ((combo - 1) / 5) * 10;
-
+    int currentScore = 100 + ((combo - 1) / 5) * 10;
     score += currentScore;
 
     addJudgment(lane, "PERFECT");
+    addBonusText(lane, "+" + currentScore);
 
-    addBonusText(
-      lane,
-      "+" + currentScore
-    );
-
-    // 每 5 Combo 播放特殊音效
     if (combo % 5 == 0) {
-
       sendArduino("SFX_COMBO");
-
     } else {
-
       sendArduino("SFX_PERFECT");
-
     }
-  }
 
-  // ==========================================
-  // GREAT（原本的 GOOD）
-  // ==========================================
-
-  else if (
-    closestDifference <=
-    goodWindows[difficulty]
-  ) {
+  } else if (rating == 1) {
 
     goodCount++;
-
     combo = 0;
-
     score += 70;
 
     addJudgment(lane, "GREAT");
-
-    addBonusText(
-      lane,
-      "+70"
-    );
-
+    addBonusText(lane, "+70");
     sendArduino("SFX_GOOD");
 
-  }
-
-  // ==========================================
-  // GOOD（原本的 BAD）
-  // ==========================================
-
-  else {
+  } else {
 
     badCount++;
-
     combo = 0;
-
     score += 30;
 
     addJudgment(lane, "GOOD");
-
-    addBonusText(
-      lane,
-      "+30"
-    );
-
+    addBonusText(lane, "+30");
     sendArduino("SFX_BAD");
 
   }
+}
 
-} // ★ 修復：checkHit() 在這裡正確結束
+// ==========================================
+// 更新長按音符：每 0.3 秒判定一次，結束時再判定一次
+// ==========================================
+
+void updateHold(int elapsed) {
+
+  if (activeHoldNote == null) {
+    return;
+  }
+
+  // 中途放開或方向改變，長按立即中斷
+  if (heldLane != activeHoldNote.lane) {
+
+    activeHoldNote.judged = true;
+    missCount++;
+    combo = 0;
+
+    addJudgment(activeHoldNote.lane, "MISS");
+    addBonusText(activeHoldNote.lane, "+0");
+    sendArduino("SFX_MISS");
+
+    activeHoldNote = null;
+    activeHoldRating = -1;
+    return;
+  }
+
+  // 持續判定：沿用長按開始時的評級
+  while (activeHoldNote != null &&
+         nextHoldTickTime < holdEndTime &&
+         elapsed >= nextHoldTickTime) {
+
+    applyRating(activeHoldNote.lane, activeHoldRating);
+    nextHoldTickTime += HOLD_TICK_MS;
+
+  }
+
+  // 到達長按尾端，再給最後一次評級
+  if (activeHoldNote != null && elapsed >= holdEndTime) {
+
+    applyRating(activeHoldNote.lane, activeHoldRating);
+
+    activeHoldNote.judged = true;
+    activeHoldNote.holdCompleted = true;
+
+    activeHoldNote = null;
+    activeHoldRating = -1;
+
+  }
+}
 
 // ==========================================
 // MISS 判定
@@ -909,7 +992,7 @@ void checkMiss(int elapsed) {
 
   for (Note n : notes) {
 
-    if (n.judged) {
+    if (n.judged || n.holdStarted) {
       continue;
     }
 
@@ -1497,6 +1580,10 @@ void returnToMenu() {
 
   musicStarted = false;
 
+  activeHoldNote = null;
+  activeHoldRating = -1;
+  heldLane = -1;
+
   notes.clear();
 
   judgmentTexts.clear();
@@ -1550,6 +1637,11 @@ void serialEvent(Serial p) {
 
     handleDirection(3);
 
+  } else if (message.equals("RELEASE")) {
+
+    // 搖桿回到中央，代表玩家放開方向
+    heldLane = -1;
+
   } else if (message.equals("SELECT")) {
 
     handleSelect();
@@ -1601,6 +1693,7 @@ void handleDirection(int lane) {
 
   } else if (gameState == PLAYING) {
 
+    heldLane = lane;
     checkHit(lane);
 
   } else if (gameState == LEADERBOARD) {
@@ -1646,14 +1739,12 @@ void handleSelect() {
 
   } else if (gameState == RESULT) {
 
-    // 結算畫面按下 SELECT，進入本次遊戲所屬的排行榜
     leaderboardSongIndex = songIndex;
     leaderboardDifficulty = difficulty;
     gameState = LEADERBOARD;
 
   } else if (gameState == LEADERBOARD) {
 
-    // 排行榜畫面按下 SELECT，返回主選單
     returnToMenu();
 
   }
@@ -1674,40 +1765,60 @@ void keyPressed() {
   }
 
   if (keyCode == LEFT) {
-
-    handleDirection(0);
+    if (!keyDown[0]) {
+      keyDown[0] = true;
+      handleDirection(0);
+    }
 
   } else if (keyCode == DOWN) {
-
-    handleDirection(1);
+    if (!keyDown[1]) {
+      keyDown[1] = true;
+      handleDirection(1);
+    }
 
   } else if (keyCode == UP) {
-
-    handleDirection(2);
+    if (!keyDown[2]) {
+      keyDown[2] = true;
+      handleDirection(2);
+    }
 
   } else if (keyCode == RIGHT) {
+    if (!keyDown[3]) {
+      keyDown[3] = true;
+      handleDirection(3);
+    }
 
-    handleDirection(3);
-
-  } else if (
-    key == ' ' ||
-    keyCode == ENTER
-  ) {
+  } else if (key == ' ' || keyCode == ENTER) {
 
     handleSelect();
 
-  } else if (
-    key == 'r' ||
-    key == 'R'
-  ) {
+  } else if (key == 'r' || key == 'R') {
 
-    // 遊戲進行中按下 R，返回主畫面
     if (gameState == PLAYING) {
-
       returnToMenu();
-
     }
 
+  }
+}
+
+// 鍵盤放開方向鍵時，通知長按判定
+void keyReleased() {
+
+  if (keyCode == LEFT) {
+    keyDown[0] = false;
+    if (heldLane == 0) heldLane = -1;
+
+  } else if (keyCode == DOWN) {
+    keyDown[1] = false;
+    if (heldLane == 1) heldLane = -1;
+
+  } else if (keyCode == UP) {
+    keyDown[2] = false;
+    if (heldLane == 2) heldLane = -1;
+
+  } else if (keyCode == RIGHT) {
+    keyDown[3] = false;
+    if (heldLane == 3) heldLane = -1;
   }
 }
 
@@ -1718,20 +1829,21 @@ void keyPressed() {
 class Note {
 
   int lane;
-
   float targetTime;
-
   boolean judged = false;
 
-  Note(
-    int lane,
-    float targetTime
-  ) {
+  boolean holdNote = false;
+  boolean holdStarted = false;
+  boolean holdCompleted = false;
 
+  Note(int lane, float targetTime) {
+    this(lane, targetTime, false);
+  }
+
+  Note(int lane, float targetTime, boolean holdNote) {
     this.lane = lane;
-
     this.targetTime = targetTime;
-
+    this.holdNote = holdNote;
   }
 }
 
