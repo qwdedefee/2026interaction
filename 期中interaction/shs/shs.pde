@@ -22,6 +22,7 @@ final int MENU = 0;
 final int PLAYING = 1;
 final int RESULT = 2;
 final int LEADERBOARD = 3;
+final int RULES = 4;
 
 int gameState = MENU;
 
@@ -154,10 +155,12 @@ int[] badWindows = {
 
 ArrayList<Note> notes = new ArrayList<Note>();
 
-// 長按音符設定：每 300 毫秒判定一次，持續 1200 毫秒
+// 長按音符設定：每 300 毫秒判定一次；出現間隔與持續長度隨機
 final int HOLD_TICK_MS = 300;
-final int HOLD_DURATION_MS = 1200;
-final int HOLD_NOTE_INTERVAL = 8;
+final int HOLD_MIN_INTERVAL = 4;  // 至少間隔 4 個一般箭頭
+final int HOLD_MAX_INTERVAL = 7; // 最多間隔 7 個一般箭頭
+final int HOLD_MIN_TICKS = 3;     // 最短 0.9 秒（3 次間隔）
+final int HOLD_MAX_TICKS = 7;     // 最長 2.1 秒（7 次間隔）
 
 Note activeHoldNote = null;
 int activeHoldRating = -1;
@@ -180,7 +183,7 @@ String[] laneNames = {
 color[] laneColors = {
   color(80, 150, 255),
   color(80, 220, 150),
-  color(255, 190, 70),
+  color(255, 75, 190),  // UP：霓虹粉紅，與其他箭頭及判定文字顏色區隔
   color(220, 100, 255)
 };
 
@@ -209,6 +212,22 @@ ArrayList<BonusText> bonusTexts =
   new ArrayList<BonusText>();
 
 // ==========================================
+// 第一階段：視覺回饋動畫狀態
+// ==========================================
+
+// 各軌道判定線的光效起始時間
+int[] laneFlashStart = { -10000, -10000, -10000, -10000 };
+color[] laneFlashColor = new color[4];
+
+// 整條判定線的同步閃光
+int judgmentLineFlashStart = -10000;
+color judgmentLineFlashColor = color(0, 220, 255);
+
+// Combo 數字放大動畫起始時間
+int comboPulseStart = -10000;
+int comboBreakStart = -10000;
+
+// ==========================================
 // Processing setup
 // ==========================================
 
@@ -216,7 +235,7 @@ void setup() {
 
   size(600, 680);
 
-  surface.setTitle("Music Game");
+  surface.setTitle("JOYSTICK RHYTHM MASTER");
 
   textAlign(CENTER, CENTER);
 
@@ -272,25 +291,98 @@ void setup() {
 
 void draw() {
 
-  background(20, 24, 40);
+  // 遊戲中由 drawGame() 自己繪製背景，避免重複繪製。
+  if (gameState != PLAYING) {
+    drawNeonBackground();
+  }
 
   if (gameState == MENU) {
-
     drawMenu();
-
   } else if (gameState == PLAYING) {
-
     drawGame();
-
   } else if (gameState == RESULT) {
-
     drawResult();
-
   } else if (gameState == LEADERBOARD) {
-
     drawLeaderboard();
-
+  } else if (gameState == RULES) {
+    drawRules();
   }
+}
+
+// ==========================================
+// 霓虹科技風共用繪圖工具
+// ==========================================
+
+void drawNeonBackground() {
+  background(5, 9, 24);
+
+  // 緩慢移動的網格
+  stroke(22, 45, 76, 105);
+  strokeWeight(1);
+  float shift = (frameCount * 0.35) % 40;
+  for (int x = -40; x < width + 40; x += 40) {
+    line(x + shift, 0, x + shift, height);
+  }
+  for (int y = -40; y < height + 40; y += 40) {
+    line(0, y + shift, width, y + shift);
+  }
+
+  // 背景裝飾光點
+  noStroke();
+  for (int i = 0; i < 9; i++) {
+    float px = (i * 83 + 31) % width;
+    float py = (i * 127 + 70) % height;
+    float pulse = 3 + 2 * sin(frameCount * 0.035 + i);
+    fill(35, 190, 255, 28);
+    ellipse(px, py, pulse * 5, pulse * 5);
+  }
+
+  // 頂部裝飾光帶
+  for (int i = 0; i < 4; i++) {
+    stroke(0, 210, 255, 22 - i * 4);
+    strokeWeight(8 - i * 2);
+    line(0, 5 + i * 3, width, 5 + i * 3);
+  }
+  noStroke();
+}
+
+void neonPanel(float x, float y, float w, float h, color accent) {
+  noStroke();
+  fill(7, 17, 38, 225);
+  rect(x, y, w, h, 14);
+  noFill();
+  stroke(red(accent), green(accent), blue(accent), 105);
+  strokeWeight(1.4);
+  rect(x, y, w, h, 14);
+  stroke(red(accent), green(accent), blue(accent), 35);
+  strokeWeight(5);
+  rect(x - 2, y - 2, w + 4, h + 4, 16);
+  noStroke();
+}
+
+void neonText(String label, float x, float y, float size, color c) {
+  textAlign(CENTER, CENTER);
+  textSize(size);
+  fill(red(c), green(c), blue(c), 55);
+  text(label, x + 1, y + 1);
+  fill(c);
+  text(label, x, y);
+}
+
+void neonTag(String label, float x, float y, float w, color c, boolean active) {
+  noStroke();
+  fill(red(c), green(c), blue(c), active ? 55 : 18);
+  rectMode(CENTER);
+  rect(x, y, w, 30, 9);
+  noFill();
+  stroke(red(c), green(c), blue(c), active ? 230 : 75);
+  strokeWeight(active ? 2 : 1);
+  rect(x, y, w, 30, 9);
+  noStroke();
+  fill(active ? color(255) : color(155, 175, 205));
+  textSize(13);
+  text(label, x, y + 1);
+  rectMode(CORNER);
 }
 
 // ==========================================
@@ -298,98 +390,116 @@ void draw() {
 // ==========================================
 
 void drawMenu() {
+  // Logo
+  neonText("JOYSTICK", width / 2, 72, 18, color(0, 220, 255));
+  neonText("RHYTHM MASTER", width / 2, 112, 34, color(225, 245, 255));
+  fill(115, 160, 205);
+  textSize(11);
+  text("NEON ARCADE EDITION  //  4-DIRECTION RHYTHM", width / 2, 143);
 
-  fill(255);
-  textSize(34);
+  // Rules shortcut: mouse click or press R
+  neonPanel(474, 24, 100, 38, color(255, 90, 190));
+  neonText("RULES", 524, 43, 15, color(255, 145, 215));
 
-  text(
-    "MUSIC GAME",
-    width / 2,
-    100
-  );
+  // Song selection card
+  neonPanel(55, 178, 490, 126, color(0, 205, 255));
+  fill(0, 215, 255);
+  textSize(13);
+  text("01  /  SELECT TRACK", width / 2, 202);
+  neonText(songNames[songIndex], width / 2, 240, 25, color(245, 250, 255));
+  // 滑鼠歌曲切換按鈕（鍵盤左右鍵與搖桿操作仍保留）
+  neonTag("◀", 105, 240, 54, color(0, 205, 255), true);
+  neonTag("▶", 495, 240, 54, color(0, 205, 255), true);
+  fill(145, 180, 215);
+  textSize(11);
+  text("CLICK ◀ / ▶  OR  USE LEFT / RIGHT", width / 2, 278);
 
-  // 歌曲選擇
-  textSize(22);
-  fill(255, 210, 80);
+  // Difficulty selection
+  neonPanel(55, 326, 490, 112, color(185, 80, 255));
+  fill(205, 125, 255);
+  textSize(13);
+  text("02  /  SELECT DIFFICULTY", width / 2, 350);
+  color[] diffColors = { color(70, 235, 160), color(0, 205, 255), color(255, 90, 175) };
+  float[] diffX = { 145, 300, 455 };
+  for (int i = 0; i < 3; i++) {
+    neonTag(difficultyNames[i], diffX[i], 395, 112, diffColors[i], difficulty == i);
+  }
+  fill(145, 180, 215);
+  textSize(11);
+  text("CLICK A DIFFICULTY  OR  USE UP / DOWN", width / 2, 423);
 
-  text("SELECT SONG", width / 2, 210);
+  // 開始遊戲按鈕：滑鼠點擊整個面板即可開始
+  neonPanel(90, 462, 420, 74, color(0, 220, 255));
+  neonText("START GAME", width / 2, 489, 19, color(255, 255, 255));
+  fill(0, 220, 255);
+  textSize(12);
+  text("CLICK TO START  •  ENTER / JOYSTICK ALSO WORK", width / 2, 515);
 
-  fill(255);
-  textSize(20);
+  // 可用滑鼠點擊的排行榜按鈕（原本的 L 鍵功能仍保留）
+  neonPanel(190, 548, 220, 48, color(255, 190, 70));
+  neonText("LEADERBOARD", width / 2, 572, 17, color(255, 215, 110));
 
-  text(
-    songNames[songIndex],
-    width / 2,
-    255
-  );
+  fill(160, 185, 215);
+  textSize(12);
+  text("CLICK THE BUTTON OR PRESS [ L ]", width / 2, 615);
+  text("RULES: CLICK TOP-RIGHT OR PRESS [ R ]", width / 2, 635);
+  text("[ ARROW KEYS ] KEYBOARD TEST  •  USE JOYSTICK TO PLAY", width / 2, 653);
+  fill(70, 115, 155);
+  textSize(10);
+  text("JOYSTICK RHYTHM MASTER  /  SYSTEM READY", width / 2, 670);
+}
 
-  textSize(15);
-  fill(160, 180, 220);
+// ==========================================
+// RULES SCREEN
+// ==========================================
 
-  text(
-    "LEFT / RIGHT : CHANGE SONG",
-    width / 2,
-    295
-  );
+void drawRules() {
+  neonPanel(28, 24, 544, 632, color(255, 90, 190));
+  neonText("HOW TO PLAY", width / 2, 66, 30, color(255, 125, 205));
+  fill(155, 185, 215);
+  textSize(11);
+  text("JOYSTICK RHYTHM MASTER  /  GAME RULES", width / 2, 92);
 
-  // 難度選擇
-  fill(255, 210, 80);
-  textSize(22);
+  // Controls
+  neonPanel(58, 118, 484, 112, color(0, 205, 255));
+  neonText("1. CONTROLS", 300, 141, 17, color(0, 225, 255));
+  fill(225, 240, 255);
+  textSize(13);
+  text("Use the joystick to match the falling arrow directions.", width / 2, 171);
+  text("You can also use the keyboard arrow keys to play.", width / 2, 196);
 
-  text(
-    "SELECT DIFFICULTY",
-    width / 2,
-    370
-  );
+  // Timing and scoring
+  neonPanel(58, 244, 484, 142, color(185, 80, 255));
+  neonText("2. TIMING & SCORING", 300, 267, 17, color(205, 125, 255));
+  fill(225, 240, 255);
+  textSize(13);
+  text("Hit the matching direction when an arrow reaches the", width / 2, 296);
+  text("judgment line. Better timing gives you a higher score.", width / 2, 318);
+  text("PERFECT: 100 points   |   GREAT: 70 points", width / 2, 346);
+  text("GOOD: 30 points   |   MISS: 0 points", width / 2, 369);
 
-  fill(255);
-  textSize(24);
+  // Combo and hold notes
+  neonPanel(58, 400, 484, 112, color(70, 235, 160));
+  neonText("3. COMBO & HOLD NOTES", 300, 423, 17, color(90, 240, 170));
+  fill(225, 240, 255);
+  textSize(13);
+  text("PERFECT hits build your Combo. Every 5 Combo adds", width / 2, 452);
+  text("a 10-point bonus. Other judgments break the Combo.", width / 2, 474);
+  text("For hold notes, keep the matching direction held.", width / 2, 496);
 
-  text(
-    difficultyNames[difficulty],
-    width / 2,
-    415
-  );
+  // Game settings
+  neonPanel(58, 520, 484, 76, color(255, 190, 70));
+  neonText("4. GAME SETTINGS", 300, 540, 15, color(255, 215, 110));
+  fill(225, 240, 255);
+  textSize(12);
+  text("Each round lasts 60 seconds. Choose a track and difficulty before playing.", width / 2, 562);
+  text("Higher difficulties make the arrows faster and timing stricter.", width / 2, 583);
 
-  textSize(15);
-  fill(160, 180, 220);
-
-  text(
-    "UP / DOWN : CHANGE DIFFICULTY",
-    width / 2,
-    455
-  );
-
-  // 操作說明
-  fill(255);
-  textSize(19);
-
-  text(
-    "PRESS JOYSTICK OR 'ENTER' TO START",
-    width / 2,
-    550
-  );
-
-  textSize(14);
-  fill(150, 170, 200);
-
-  text(
-    "USE JOYSTICK OR ARROW KEYS TO PLAY",
-    width / 2,
-    590
-  );
-
-  text(
-    "GAME TIME : 60 SECONDS",
-    width / 2,
-    620
-  );
-
-  text(
-    "PRESS 'L' TO VIEW LEADERBOARD",
-    width / 2,
-    650
-  );
+  neonPanel(190, 604, 220, 42, color(255, 190, 70));
+  neonText("BACK TO MENU", width / 2, 625, 15, color(255, 215, 110));
+  fill(145, 180, 210);
+  textSize(10);
+  text("CLICK BACK  OR  PRESS ENTER / SPACE / SELECT", width / 2, 661);
 }
 
 // ==========================================
@@ -412,6 +522,15 @@ void startGame() {
 
   judgmentTexts.clear();
   bonusTexts.clear();
+
+  for (int i = 0; i < 4; i++) {
+    laneFlashStart[i] = -10000;
+    laneFlashColor[i] = color(0, 220, 255);
+  }
+  judgmentLineFlashStart = -10000;
+  judgmentLineFlashColor = color(0, 220, 255);
+  comboPulseStart = -10000;
+  comboBreakStart = -10000;
 
   notes.clear();
 
@@ -471,6 +590,7 @@ void generateNotes() {
   int patternLength = songPatterns[songIndex].length;
   int patternIndex = 0;
   int generatedNoteCount = 0;
+  int nextHoldNoteAt = int(random(HOLD_MIN_INTERVAL, HOLD_MAX_INTERVAL + 1));
   float nextAllowedTime = 0;
 
   // 第一個箭頭的目標時間
@@ -496,16 +616,23 @@ void generateNotes() {
       continue;
     }
 
-    // 每 8 個實際產生的箭頭安排 1 個長按箭頭
-    boolean isHold =
-      (generatedNoteCount % HOLD_NOTE_INTERVAL == HOLD_NOTE_INTERVAL - 1);
+    // 長按出現頻率隨機：每次長按後，隨機等待 4～7 個一般箭頭
+    boolean isHold = generatedNoteCount >= nextHoldNoteAt;
 
-    notes.add(new Note(lane, target, isHold));
+    // 長按長度隨機：0.9～2.1 秒，每 0.3 秒為一個單位
+    int holdDuration = 0;
+    if (isHold) {
+      holdDuration = int(random(HOLD_MIN_TICKS, HOLD_MAX_TICKS + 1)) * HOLD_TICK_MS;
+    }
+
+    notes.add(new Note(lane, target, isHold, holdDuration));
     generatedNoteCount++;
 
     if (isHold) {
       nextAllowedTime =
-        target + HOLD_DURATION_MS + badWindows[difficulty] + stepTime;
+        target + holdDuration + badWindows[difficulty] + stepTime;
+      nextHoldNoteAt = generatedNoteCount +
+        int(random(HOLD_MIN_INTERVAL, HOLD_MAX_INTERVAL + 1));
     }
   }
 }
@@ -516,7 +643,7 @@ void generateNotes() {
 
 void drawGame() {
 
-  background(20, 24, 40);
+  drawNeonBackground();
 
   int songElapsed =
     millis() - musicStartTime;
@@ -564,66 +691,73 @@ void drawGame() {
 // ==========================================
 
 void drawInformation(int songElapsed) {
-
-  fill(255);
+  // Top HUD panels
+  neonPanel(12, 12, 190, 112, color(0, 205, 255));
+  neonPanel(210, 12, 180, 112, color(185, 80, 255));
+  neonPanel(398, 12, 190, 112, color(0, 205, 255));
 
   textAlign(LEFT, CENTER);
-  textSize(18);
+  fill(100, 205, 235);
+  textSize(11);
+  text("TOTAL SCORE", 27, 34);
+  neonText(str(score), 105, 66, 27, color(245, 250, 255));
+  fill(100, 205, 235);
+  textAlign(LEFT, CENTER);
+  textSize(11);
+  text("PERFECT BONUS  +" + (combo > 0 ? ((combo - 1) / 5) * 10 : 0), 27, 101);
 
-  text(
-    "SCORE : " + score,
-    20,
-    35
-  );
+  neonText("COMBO", 300, 36, 12, color(190, 120, 255));
 
-  text(
-    "COMBO : " + combo,
-    20,
-    65
-  );
-
-  // Combo 每 5 次增加 10 分
-  int comboBonus = 0;
-
-  if (combo > 0) {
-
-    comboBonus =
-      ((combo - 1) / 5) * 10;
-
+  // Combo 增加時短暫放大並發出紫色光暈
+  int comboElapsed = millis() - comboPulseStart;
+  float comboScale = 1.0;
+  if (comboElapsed >= 0 && comboElapsed < 260) {
+    float t = comboElapsed / 260.0;
+    comboScale = 1.0 + 0.42 * sin(PI * t) * (1.0 - t * 0.25);
   }
-
-  text(
-    "PERFECT BONUS : +" + comboBonus,
-    20,
-    95
-  );
+  float comboAlpha = 0;
+  int breakElapsed = millis() - comboBreakStart;
+  if (breakElapsed >= 0 && breakElapsed < 300) {
+    comboAlpha = map(breakElapsed, 0, 300, 180, 0);
+  }
+  pushMatrix();
+  translate(300, 76);
+  scale(comboScale);
+  textAlign(CENTER, CENTER);
+  textSize(34);
+  if (combo > 0) {
+    fill(185, 80, 255, 45);
+    text(str(combo), 1, 1);
+    fill(220, 170, 255, 85);
+    text(str(combo), 0, 0);
+    fill(255);
+    text(str(combo), 0, 0);
+  } else {
+    fill(255, 110, 110, comboAlpha);
+    text("0", 0, 0);
+  }
+  popMatrix();
+  fill(155, 175, 210);
+  textSize(10);
+  text("MAX " + maxCombo, 300, 103);
 
   textAlign(RIGHT, CENTER);
+  fill(100, 205, 235);
+  textSize(11);
+  text("TIME LEFT", 573, 34);
+  float remaining = max(0, gameDurationMs - songElapsed) / 1000.0;
+  neonText(nf(remaining, 0, 1) + "s", 493, 66, 25, color(255, 255, 255));
+  fill(160, 185, 215);
+  textSize(11);
+  text(difficultyNames[difficulty] + "  /  BPM 120", 573, 101);
 
-  text(
-    "TIME : " +
-    nf(
-      max(0, gameDurationMs - songElapsed)
-      / 1000.0,
-      0,
-      1
-    ) + "s",
-    width - 20,
-    35
-  );
-
-  text(
-    difficultyNames[difficulty],
-    width - 20,
-    65
-  );
-
-  text(
-    "BPM : 120",
-    width - 20,
-    95
-  );
-
+  // Time progress bar
+  float progress = constrain(songElapsed / (float)gameDurationMs, 0, 1);
+  noStroke();
+  fill(20, 45, 70);
+  rect(18, 132, 564, 5, 3);
+  fill(0, 210, 255);
+  rect(18, 132, 564 * progress, 5, 3);
   textAlign(CENTER, CENTER);
 }
 
@@ -633,63 +767,110 @@ void drawInformation(int songElapsed) {
 
 
 void drawLanes() {
+  color[] laneGlow = {
+    color(70, 150, 255), color(70, 235, 170),
+    color(255, 75, 190), color(220, 100, 255)
+  };
 
   for (int i = 0; i < 4; i++) {
-
-    stroke(70, 80, 110);
-    strokeWeight(2);
-
-    line(
-      laneX[i],
-      laneTop,
-      laneX[i],
-      judgmentY + 40
-    );
-
+    float x = laneX[i];
     noStroke();
-
-    fill(laneColors[i]);
+    fill(red(laneGlow[i]), green(laneGlow[i]), blue(laneGlow[i]), 15);
+    rect(x - 39, laneTop - 8, 78, judgmentY - laneTop + 48, 12);
+    noFill();
+    stroke(red(laneGlow[i]), green(laneGlow[i]), blue(laneGlow[i]), 95);
+    strokeWeight(1.2);
+    rect(x - 39, laneTop - 8, 78, judgmentY - laneTop + 48, 12);
+    stroke(red(laneGlow[i]), green(laneGlow[i]), blue(laneGlow[i]), 55);
+    line(x - 39, laneTop + 4, x - 39, judgmentY + 40);
+    line(x + 39, laneTop + 4, x + 39, judgmentY + 40);
+    noStroke();
+    fill(laneGlow[i]);
+    textSize(12);
+    text(laneNames[i], x, 151);
+    // Direction glyph
     textSize(17);
-
-    text(
-      laneNames[i],
-      laneX[i],
-      135
-    );
+    String[] symbols = { "←", "↓", "↑", "→" };
+    text(symbols[i], x, 174);
   }
 
-  // 判定線
-  stroke(255);
-  strokeWeight(3);
+  // 判定線基礎光效
+  stroke(0, 210, 255, 35);
+  strokeWeight(13);
+  line(100, judgmentY, 500, judgmentY);
+  stroke(0, 225, 255, 105);
+  strokeWeight(6);
+  line(100, judgmentY, 500, judgmentY);
+  stroke(225, 250, 255);
+  strokeWeight(2);
+  line(100, judgmentY, 500, judgmentY);
 
-  line(
-    90,
-    judgmentY,
-    510,
-    judgmentY
-  );
+  // 整條判定線同步閃光：命中後先整條亮起，再逐漸回復
+  int beamElapsed = millis() - judgmentLineFlashStart;
+  if (beamElapsed >= 0 && beamElapsed < 420) {
+    float t = beamElapsed / 420.0;
+    float fade = 1.0 - t;
+    color c = judgmentLineFlashColor;
 
+    // 外層寬光暈
+    stroke(red(c), green(c), blue(c), 105 * fade);
+    strokeWeight(22 * fade + 2);
+    line(100, judgmentY, 500, judgmentY);
+
+    // 中層高亮光束
+    stroke(red(c), green(c), blue(c), 210 * fade);
+    strokeWeight(9 * fade + 1.5);
+    line(100, judgmentY, 500, judgmentY);
+
+    // 中央白色核心線
+    stroke(245, 255, 255, 220 * fade);
+    strokeWeight(2.5);
+    line(100, judgmentY, 500, judgmentY);
+
+    // 沿判定線移動的能量亮點
+    float sweepX = map(t, 0, 1, 100, 500);
+    noStroke();
+    for (int glow = 3; glow >= 0; glow--) {
+      fill(red(c), green(c), blue(c), 22 * fade);
+      ellipse(sweepX, judgmentY, 18 + glow * 12, 18 + glow * 12);
+    }
+  }
+
+  // 命中軌道的光波向左右擴散，強度與範圍均比前一版提高
+  for (int i = 0; i < 4; i++) {
+    int flashElapsed = millis() - laneFlashStart[i];
+    if (flashElapsed >= 0 && flashElapsed < 380) {
+      float t = flashElapsed / 380.0;
+      float spread = 18 + 92 * t;
+      float a = 245 * (1.0 - t);
+      color c = laneFlashColor[i];
+
+      noFill();
+      stroke(red(c), green(c), blue(c), a);
+      strokeWeight(5.0 * (1.0 - t) + 0.8);
+      line(laneX[i] - spread, judgmentY, laneX[i] + spread, judgmentY);
+
+      // 命中中心的雙層擴散圓環
+      stroke(red(c), green(c), blue(c), a * 0.85);
+      strokeWeight(2.2);
+      ellipse(laneX[i], judgmentY, 28 + 90 * t, 28 + 90 * t);
+      stroke(red(c), green(c), blue(c), a * 0.45);
+      strokeWeight(1.2);
+      ellipse(laneX[i], judgmentY, 16 + 58 * t, 16 + 58 * t);
+
+      noStroke();
+      fill(red(c), green(c), blue(c), a * 0.20);
+      ellipse(laneX[i], judgmentY, 34 + 65 * t, 34 + 65 * t);
+    }
+  }
   noStroke();
-  fill(255);
-  textSize(14);
 
-  text(
-    "HIT LINE",
-    width / 2,
-    judgmentY + 55
-  );
-
-  // 離開遊戲提示
-  fill(160, 170, 190);
-  textSize(15);
-
-  text(
-    "PRESS JOYSTICK OR 'ENTER' TO LEAVE",
-    width / 2,
-    judgmentY + 80
-  );
+  neonText("J U D G M E N T", width / 2, judgmentY + 28, 10, color(0, 205, 255));
+  fill(135, 165, 195);
+  textSize(10);
+  text("HOLD THE SAME DIRECTION UNTIL THE HOLD BAR ENDS", width / 2, 625);
+  text("ENTER / SELECT : RETURN TO MENU", width / 2, 650);
 }
-
 
 // ==========================================
 // 繪製箭頭
@@ -711,7 +892,7 @@ void drawNotes(int elapsed) {
     if (n.holdNote) {
 
       float endY = judgmentY -
-        ((n.targetTime + HOLD_DURATION_MS - elapsed) /
+        ((n.targetTime + n.holdDurationMs - elapsed) /
         approachTimes[difficulty]) *
         (judgmentY - laneTop);
 
@@ -734,10 +915,16 @@ void drawNotes(int elapsed) {
       float barBottom = min(judgmentY + 35, rawBarBottom);
 
       noStroke();
-      fill(laneColors[n.lane], 150);
       rectMode(CENTER);
+      fill(red(laneColors[n.lane]), green(laneColors[n.lane]), blue(laneColors[n.lane]), 35);
       rect(laneX[n.lane], (barTop + barBottom) / 2,
-        18, max(8, barBottom - barTop), 9);
+        30, max(12, barBottom - barTop), 12);
+      fill(red(laneColors[n.lane]), green(laneColors[n.lane]), blue(laneColors[n.lane]), 175);
+      rect(laneX[n.lane], (barTop + barBottom) / 2,
+        17, max(8, barBottom - barTop), 8);
+      fill(245, 250, 255, 150);
+      rect(laneX[n.lane], (barTop + barBottom) / 2,
+        3, max(8, barBottom - barTop), 3);
       rectMode(CORNER);
 
       if (!n.holdStarted) {
@@ -770,51 +957,35 @@ void drawDirectionalArrow(
   float y,
   int direction
 ) {
-
   pushMatrix();
-
   translate(x, y);
 
   float angle = 0;
-
-  if (direction == 0) {
-    angle = -HALF_PI;
-  } else if (direction == 1) {
-    angle = PI;
-  } else if (direction == 2) {
-    angle = 0;
-  } else if (direction == 3) {
-    angle = HALF_PI;
-  }
-
+  if (direction == 0) angle = -HALF_PI;
+  else if (direction == 1) angle = PI;
+  else if (direction == 2) angle = 0;
+  else if (direction == 3) angle = HALF_PI;
   rotate(angle);
+
+  // Outer glow, colored body, bright center
+  stroke(red(laneColors[direction]), green(laneColors[direction]), blue(laneColors[direction]), 45);
+  strokeWeight(19);
+  strokeCap(ROUND);
+  line(0, 18, 0, -18);
+  line(0, -18, -13, -5);
+  line(0, -18, 13, -5);
 
   stroke(laneColors[direction]);
   strokeWeight(9);
-  strokeCap(ROUND);
+  line(0, 18, 0, -18);
+  line(0, -18, -13, -5);
+  line(0, -18, 13, -5);
 
-  // 箭頭主體
-  line(
-    0,
-    18,
-    0,
-    -18
-  );
-
-  // 箭頭兩側
-  line(
-    0,
-    -18,
-    -13,
-    -5
-  );
-
-  line(
-    0,
-    -18,
-    13,
-    -5
-  );
+  stroke(245, 250, 255, 210);
+  strokeWeight(2.2);
+  line(0, 15, 0, -14);
+  line(0, -14, -10, -4);
+  line(0, -14, 10, -4);
 
   popMatrix();
 }
@@ -871,7 +1042,7 @@ void checkHit(int lane) {
     activeHoldNote = closestNote;
     activeHoldRating = rating;
     nextHoldTickTime = (int)closestNote.targetTime + HOLD_TICK_MS;
-    holdEndTime = (int)closestNote.targetTime + HOLD_DURATION_MS;
+    holdEndTime = (int)closestNote.targetTime + closestNote.holdDurationMs;
 
     applyRating(lane, rating);
 
@@ -894,6 +1065,7 @@ void applyRating(int lane, int rating) {
 
     perfectCount++;
     combo++;
+    comboPulseStart = millis();
 
     if (combo > maxCombo) {
       maxCombo = combo;
@@ -914,6 +1086,7 @@ void applyRating(int lane, int rating) {
   } else if (rating == 1) {
 
     goodCount++;
+    if (combo > 0) comboBreakStart = millis();
     combo = 0;
     score += 70;
 
@@ -924,6 +1097,7 @@ void applyRating(int lane, int rating) {
   } else {
 
     badCount++;
+    if (combo > 0) comboBreakStart = millis();
     combo = 0;
     score += 30;
 
@@ -949,6 +1123,7 @@ void updateHold(int elapsed) {
 
     activeHoldNote.judged = true;
     missCount++;
+    if (combo > 0) comboBreakStart = millis();
     combo = 0;
 
     addJudgment(activeHoldNote.lane, "MISS");
@@ -1005,6 +1180,7 @@ void checkMiss(int elapsed) {
 
       missCount++;
 
+      if (combo > 0) comboBreakStart = millis();
       combo = 0;
 
       addJudgment(
@@ -1057,6 +1233,15 @@ void addJudgment(
 
   }
 
+  // 判定線光效：使用該軌道下落箭頭的原始顏色
+  laneFlashStart[lane] = millis();
+  laneFlashColor[lane] = laneColors[lane];
+  judgmentLineFlashStart = millis();
+  judgmentLineFlashColor = laneColors[lane];
+  if (label.equals("MISS") && combo > 0) {
+    comboBreakStart = millis();
+  }
+
   judgmentTexts.add(
     new JudgmentText(
       laneX[lane],
@@ -1073,45 +1258,40 @@ void addJudgment(
 
 void drawJudgmentTexts() {
 
-  for (
-    int i = judgmentTexts.size() - 1;
-    i >= 0;
-    i--
-  ) {
+  for (int i = judgmentTexts.size() - 1; i >= 0; i--) {
+    JudgmentText j = judgmentTexts.get(i);
+    int elapsed = millis() - j.startTime;
 
-    JudgmentText j =
-      judgmentTexts.get(i);
-
-    int elapsed =
-      millis() - j.startTime;
-
-    if (elapsed > 800) {
-
+    // 判定文字短暫停留後淡出
+    int displayDuration = 650;
+    if (elapsed > displayDuration) {
       judgmentTexts.remove(i);
       continue;
-
     }
 
-    float alpha =
-      map(elapsed, 0, 800, 255, 0);
+    float t = constrain(elapsed / (float)displayDuration, 0, 1);
+    float alpha = 255 * (1.0 - t);
+    float y = j.y - 14 * t;
 
-    float y =
-      j.y - elapsed * 0.035;
+    // PERFECT 不再放大彈出，改為固定大小、輕微上浮與淡出
+    // 其他判定也使用較小幅度的進場變化
+    float scaleValue = 1.0;
+    if (!j.label.equals("PERFECT") && elapsed < 100) {
+      scaleValue = 0.96 + 0.04 * (elapsed / 100.0);
+    }
 
-    fill(
-      red(j.judgmentColor),
-      green(j.judgmentColor),
-      blue(j.judgmentColor),
-      alpha
-    );
+    pushMatrix();
+    translate(j.x, y);
+    scale(scaleValue);
+    textAlign(CENTER, CENTER);
+    textSize(j.label.equals("PERFECT") ? 22 : 20);
 
-    textSize(20);
-
-    text(
-      j.label,
-      j.x,
-      y
-    );
+    // 降低外層光暈強度，讓文字清楚但不刺眼
+    fill(red(j.judgmentColor), green(j.judgmentColor), blue(j.judgmentColor), alpha * 0.10);
+    text(j.label, 0, 0);
+    fill(red(j.judgmentColor), green(j.judgmentColor), blue(j.judgmentColor), alpha);
+    text(j.label, 0, 0);
+    popMatrix();
   }
 }
 
@@ -1237,72 +1417,76 @@ void endGame() {
 // ==========================================
 
 void drawLeaderboard() {
+  neonPanel(28, 24, 544, 632, color(0, 205, 255));
+  neonText("LEADERBOARD", width / 2, 66, 30, color(0, 225, 255));
+  fill(135, 175, 210);
+  textSize(11);
+  text("TOP 10  /  PERSONAL BEST RECORDS", width / 2, 91);
 
-  background(20, 24, 40);
+  // Song selector
+  fill(0, 215, 255);
+  textSize(11);
+  text("TRACK", width / 2, 125);
+  neonText(songNames[leaderboardSongIndex], width / 2, 151, 19, color(245, 250, 255));
+  // 可點擊歌曲切換按鈕；鍵盤左右鍵與搖桿仍可使用
+  neonTag("◀", 105, 151, 48, color(0, 205, 255), true);
+  neonTag("▶", 495, 151, 48, color(0, 205, 255), true);
+  fill(145, 180, 210);
+  textSize(10);
+  text("CLICK ◀ / ▶  OR  USE LEFT / RIGHT", width / 2, 174);
 
-  fill(255, 215, 70);
-  textSize(34);
-  text("LEADERBOARD", width / 2, 65);
+  // Difficulty selector
+  color[] diffColors = { color(70, 235, 160), color(0, 205, 255), color(255, 90, 175) };
+  float[] dx = { 170, 300, 430 };
+  for (int i = 0; i < 3; i++) {
+    neonTag(difficultyNames[i], dx[i], 207, 100, diffColors[i], leaderboardDifficulty == i);
+  }
+  fill(145, 180, 210);
+  textSize(10);
+  text("CLICK A DIFFICULTY  OR  USE UP / DOWN", width / 2, 235);
 
-  fill(255, 210, 80);
-  textSize(17);
-  text("SONG", width / 2, 125);
-
-  fill(255);
-  textSize(21);
-  text(songNames[leaderboardSongIndex], width / 2, 158);
-
-  fill(255, 210, 80);
-  textSize(17);
-  text("DIFFICULTY", width / 2, 205);
-
-  fill(255);
-  textSize(21);
-  text(difficultyNames[leaderboardDifficulty], width / 2, 238);
-
-  fill(160, 180, 220);
-  textSize(13);
-  text("LEFT / RIGHT : CHANGE SONG", width / 2, 275);
-  text("UP / DOWN : CHANGE DIFFICULTY", width / 2, 297);
-
-  stroke(90, 105, 140);
-  line(55, 325, 545, 325);
-  noStroke();
-
-  fill(255, 215, 70);
-  textSize(15);
-  text("RANK", 75, 350);
-  text("SCORE", 205, 350);
-  text("MAX COMBO", 350, 350);
+  // Table header
+  neonPanel(58, 258, 484, 38, color(0, 205, 255));
+  fill(0, 220, 255);
+  textSize(12);
+  text("RANK", 105, 277);
+  text("SCORE", 275, 277);
+  text("MAX COMBO", 455, 277);
 
   ArrayList<ScoreRecord> categoryRecords =
     getCategoryRecords(leaderboardSongIndex, leaderboardDifficulty);
 
   if (categoryRecords.size() == 0) {
-    fill(170, 180, 200);
-    textSize(18);
-    text("NO RECORDS YET", width / 2, 430);
+    fill(150, 180, 210);
+    textSize(17);
+    text("NO RECORDS YET", width / 2, 410);
+    fill(95, 135, 170);
+    textSize(11);
+    text("PLAY A ROUND TO SET YOUR FIRST RECORD", width / 2, 440);
   } else {
     for (int i = 0; i < categoryRecords.size(); i++) {
       ScoreRecord record = categoryRecords.get(i);
-      float y = 385 + i * 25;
-
-      if (i == 0) {
-        fill(255, 215, 70);
-      } else {
-        fill(235);
-      }
-
-      textSize(16);
-      text(i + 1, 75, y);
-      text(record.score, 205, y);
-      text(record.maxCombo, 350, y);
+      float y = 316 + i * 29;
+      color rowColor = i == 0 ? color(255, 210, 75) :
+                       i == 1 ? color(190, 225, 255) :
+                       i == 2 ? color(255, 155, 100) : color(220, 235, 250);
+      noStroke();
+      fill(10, 28, 55, i % 2 == 0 ? 210 : 135);
+      rect(66, y - 12, 468, 25, 6);
+      fill(rowColor);
+      textSize(14);
+      text(i + 1, 105, y);
+      text(nf(record.score, 1, 0), 275, y);
+      text(record.maxCombo, 455, y);
     }
   }
 
-  fill(160, 170, 190);
-  textSize(14);
-  text("PRESS JOYSTICK OR 'ENTER' TO RETURN", width / 2, 650);
+  // 滑鼠返回按鈕；Enter / SELECT 的舊操作仍保留
+  neonPanel(190, 604, 220, 42, color(255, 190, 70));
+  neonText("BACK TO MENU", width / 2, 625, 15, color(255, 215, 110));
+  fill(145, 180, 210);
+  textSize(10);
+  text("CLICK BACK  OR  PRESS ENTER / SELECT", width / 2, 661);
 }
 
 // 取得指定歌曲與難度的排行榜資料
@@ -1485,83 +1669,52 @@ void saveLeaderboard() {
 // ==========================================
 
 void drawResult() {
+  neonPanel(35, 28, 530, 624, color(185, 80, 255));
+  neonText("RESULT", width / 2, 78, 34, color(0, 225, 255));
+  fill(145, 180, 215);
+  textSize(11);
+  text("PERFORMANCE SUMMARY", width / 2, 105);
 
-  background(20, 24, 40);
+  neonText(songNames[songIndex], width / 2, 148, 19, color(245, 250, 255));
+  neonTag(difficultyNames[difficulty], width / 2, 180, 115,
+    difficulty == 0 ? color(70, 235, 160) : difficulty == 1 ? color(0, 205, 255) : color(255, 90, 175), true);
 
-  fill(255, 215, 70);
-  textSize(36);
+  // Main score card
+  neonPanel(75, 220, 450, 105, color(0, 205, 255));
+  fill(110, 195, 225);
+  textSize(12);
+  text("TOTAL SCORE", width / 2, 245);
+  neonText(str(score), width / 2, 282, 34, color(255, 255, 255));
 
-  text(
-    "RESULT",
-    width / 2,
-    90
-  );
+  // Combo card
+  neonPanel(75, 342, 210, 76, color(185, 80, 255));
+  neonPanel(315, 342, 210, 76, color(0, 205, 255));
+  fill(180, 135, 225);
+  textSize(11);
+  text("MAX COMBO", 180, 362);
+  neonText(str(maxCombo), 180, 391, 25, color(255, 255, 255));
+  fill(100, 190, 220);
+  textSize(11);
+  text("PLAY TIME", 420, 362);
+  neonText("60 SEC", 420, 391, 23, color(255, 255, 255));
 
-  fill(255);
-  textSize(24);
+  // Judgment statistics
+  neonPanel(75, 435, 450, 115, color(0, 205, 255));
+  color[] statColors = { color(255, 215, 70), color(70, 235, 160), color(255, 150, 70), color(255, 80, 110) };
+  String[] statNames = { "PERFECT", "GREAT", "GOOD", "MISS" };
+  int[] statValues = { perfectCount, goodCount, badCount, missCount };
+  for (int i = 0; i < 4; i++) {
+    float x = 130 + i * 113;
+    fill(statColors[i]);
+    textSize(11);
+    text(statNames[i], x, 468);
+    neonText(str(statValues[i]), x, 510, 22, statColors[i]);
+  }
 
-  text(
-    songNames[songIndex],
-    width / 2,
-    155
-  );
-
-  textSize(22);
-
-  text(
-    "SCORE : " + score,
-    width / 2,
-    225
-  );
-
-  text(
-    "MAX COMBO : " + maxCombo,
-    width / 2,
-    275
-  );
-
-  textSize(19);
-
-  fill(255, 215, 70);
-
-  text(
-    "PERFECT : " + perfectCount,
-    width / 2,
-    350
-  );
-
-  fill(80, 230, 140);
-
-  text(
-    "GREAT : " + goodCount,
-    width / 2,
-    390
-  );
-
-  fill(255, 150, 60);
-
-  text(
-    "GOOD : " + badCount,
-    width / 2,
-    430
-  );
-
-  fill(255, 80, 80);
-
-  text(
-    "MISS : " + missCount,
-    width / 2,
-    470
-  );
-
-  fill(255);
-  textSize(18);
-
-  text(
-    "PRESS JOYSTICK OR 'ENTER' TO VIEW LEADERBOARD",
-    width / 2,
-    570
-  );
+  neonText("PRESS ENTER / SELECT TO VIEW LEADERBOARD", width / 2, 590, 13, color(225, 245, 255));
+  fill(120, 155, 190);
+  textSize(11);
+  text("YOUR SCORE WILL BE SAVED AUTOMATICALLY", width / 2, 620);
 }
 
 // ==========================================
@@ -1743,10 +1896,98 @@ void handleSelect() {
     leaderboardDifficulty = difficulty;
     gameState = LEADERBOARD;
 
-  } else if (gameState == LEADERBOARD) {
+  } else if (gameState == LEADERBOARD || gameState == RULES) {
 
     returnToMenu();
 
+  }
+}
+
+// ==========================================
+// 主畫面與排行榜滑鼠操作
+// ==========================================
+
+void mousePressed() {
+
+  if (gameState == MENU) {
+
+    // Open Rules from the top-right button
+    if (mouseX >= 474 && mouseX <= 574 && mouseY >= 24 && mouseY <= 62) {
+      gameState = RULES;
+      return;
+    }
+
+    // 歌曲切換：點擊歌曲卡片左右兩側的箭頭
+    if (mouseY >= 210 && mouseY <= 270 && mouseX >= 75 && mouseX <= 135) {
+      songIndex--;
+      if (songIndex < 0) songIndex = songNames.length - 1;
+      return;
+    }
+    if (mouseY >= 210 && mouseY <= 270 && mouseX >= 465 && mouseX <= 525) {
+      songIndex++;
+      if (songIndex >= songNames.length) songIndex = 0;
+      return;
+    }
+
+    // 難度選擇：點擊 EASY / NORMAL / HARD
+    if (mouseY >= 380 && mouseY <= 410) {
+      if (mouseX >= 89 && mouseX <= 201) difficulty = 0;
+      else if (mouseX >= 244 && mouseX <= 356) difficulty = 1;
+      else if (mouseX >= 399 && mouseX <= 511) difficulty = 2;
+      else return;
+      return;
+    }
+
+    // 開始遊戲：點擊開始面板
+    if (mouseX >= 90 && mouseX <= 510 && mouseY >= 462 && mouseY <= 536) {
+      startGame();
+      return;
+    }
+
+    // 開啟排行榜：原有 L 鍵功能保留
+    if (mouseX >= 190 && mouseX <= 410 && mouseY >= 548 && mouseY <= 596) {
+      leaderboardSongIndex = songIndex;
+      leaderboardDifficulty = difficulty;
+      gameState = LEADERBOARD;
+      return;
+    }
+
+  } else if (gameState == LEADERBOARD) {
+
+    // 排行榜歌曲切換
+    if (mouseY >= 121 && mouseY <= 180 && mouseX >= 75 && mouseX <= 135) {
+      leaderboardSongIndex--;
+      if (leaderboardSongIndex < 0) leaderboardSongIndex = songNames.length - 1;
+      return;
+    }
+    if (mouseY >= 121 && mouseY <= 180 && mouseX >= 465 && mouseX <= 525) {
+      leaderboardSongIndex++;
+      if (leaderboardSongIndex >= songNames.length) leaderboardSongIndex = 0;
+      return;
+    }
+
+    // 排行榜難度切換
+    if (mouseY >= 192 && mouseY <= 222) {
+      if (mouseX >= 120 && mouseX <= 220) leaderboardDifficulty = 0;
+      else if (mouseX >= 250 && mouseX <= 350) leaderboardDifficulty = 1;
+      else if (mouseX >= 380 && mouseX <= 480) leaderboardDifficulty = 2;
+      else return;
+      return;
+    }
+
+    // 返回主畫面
+    if (mouseX >= 190 && mouseX <= 410 && mouseY >= 604 && mouseY <= 646) {
+      returnToMenu();
+      return;
+    }
+
+  } else if (gameState == RULES) {
+
+    // Return from Rules using the same button position as Leaderboard
+    if (mouseX >= 190 && mouseX <= 410 && mouseY >= 604 && mouseY <= 646) {
+      returnToMenu();
+      return;
+    }
   }
 }
 
@@ -1755,6 +1996,12 @@ void handleSelect() {
 // ==========================================
 
 void keyPressed() {
+
+  // 在主選單按 R 開啟 Rules
+  if ((key == 'r' || key == 'R') && gameState == MENU) {
+    gameState = RULES;
+    return;
+  }
 
   // 在主選單按 L 開啟排行榜
   if ((key == 'l' || key == 'L') && gameState == MENU) {
@@ -1835,15 +2082,21 @@ class Note {
   boolean holdNote = false;
   boolean holdStarted = false;
   boolean holdCompleted = false;
+  int holdDurationMs = 0;
 
   Note(int lane, float targetTime) {
-    this(lane, targetTime, false);
+    this(lane, targetTime, false, 0);
   }
 
   Note(int lane, float targetTime, boolean holdNote) {
+    this(lane, targetTime, holdNote, 0);
+  }
+
+  Note(int lane, float targetTime, boolean holdNote, int holdDurationMs) {
     this.lane = lane;
     this.targetTime = targetTime;
     this.holdNote = holdNote;
+    this.holdDurationMs = holdDurationMs;
   }
 }
 
