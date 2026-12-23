@@ -1,8 +1,8 @@
 // ==========================================
 // 如果"haha.ino"的程式碼已成功傳輸至開發版上，再來操作這個檔案
 // 執行前，請下載Sound Library後先執行，並依下方視窗Available Serial Ports:中選擇對應的序列埠
-// 並更改第30行程式碼中的數字"int serialPortIndex = 0"(序列埠由上到下對應數字0、1、2、3...);
-// 成功後，下方視窗會出現Arduino connected.即可遊玩(如未成功，請參考期中作品說明.pdf第八點，第五步之後)
+// 並更改第49行程式碼中的數字"int serialPortIndex = 0"(序列埠由上到下對應數字0、1、2、3...);
+// 成功後，下方視窗會出現Arduino connected.即可遊玩(如未成功，請參考期末作品說明.pdf第八點，第五步之後)
 // ==========================================
 import processing.sound.*;
 import processing.serial.*;
@@ -46,7 +46,7 @@ boolean scoreSaved = false;
 // Arduino Serial 設定
 // ==========================================
 Serial port;
-int serialPortIndex = 2;
+int serialPortIndex = 0;
 
 // ==========================================
 // 音樂設定
@@ -235,7 +235,7 @@ void setup() {
 
   size(600, 680);
 
-  surface.setTitle("JOYSTICK RHYTHM MASTER");
+  surface.setTitle("Music game");
 
   textAlign(CENTER, CENTER);
 
@@ -391,8 +391,7 @@ void neonTag(String label, float x, float y, float w, color c, boolean active) {
 
 void drawMenu() {
   // Logo
-  neonText("JOYSTICK", width / 2, 72, 18, color(0, 220, 255));
-  neonText("RHYTHM MASTER", width / 2, 112, 34, color(225, 245, 255));
+  neonText("Music game", width / 2, 112, 34, color(0, 220, 255));
   fill(115, 160, 205);
   textSize(11);
   text("NEON ARCADE EDITION  //  4-DIRECTION RHYTHM", width / 2, 143);
@@ -405,7 +404,7 @@ void drawMenu() {
   neonPanel(55, 178, 490, 126, color(0, 205, 255));
   fill(0, 215, 255);
   textSize(13);
-  text("01  /  SELECT TRACK", width / 2, 202);
+  text("01  /  SELECT MUSIC", width / 2, 202);
   neonText(songNames[songIndex], width / 2, 240, 25, color(245, 250, 255));
   // 滑鼠歌曲切換按鈕（鍵盤左右鍵與搖桿操作仍保留）
   neonTag("◀", 105, 240, 54, color(0, 205, 255), true);
@@ -443,10 +442,10 @@ void drawMenu() {
   textSize(12);
   text("CLICK THE BUTTON OR PRESS [ L ]", width / 2, 615);
   text("RULES: CLICK TOP-RIGHT OR PRESS [ R ]", width / 2, 635);
-  text("[ ARROW KEYS ] KEYBOARD TEST  •  USE JOYSTICK TO PLAY", width / 2, 653);
+  text("USE JOYSTICK OR ARROW KEYS TO PLAY", width / 2, 653);
   fill(70, 115, 155);
   textSize(10);
-  text("JOYSTICK RHYTHM MASTER  /  SYSTEM READY", width / 2, 670);
+  text("JOYSTICK MUSIC GAME  /  SYSTEM READY", width / 2, 670);
 }
 
 // ==========================================
@@ -458,7 +457,7 @@ void drawRules() {
   neonText("HOW TO PLAY", width / 2, 66, 30, color(255, 125, 205));
   fill(155, 185, 215);
   textSize(11);
-  text("JOYSTICK RHYTHM MASTER  /  GAME RULES", width / 2, 92);
+  text("JOYSTICK MUSIC GAME  /  GAME RULES", width / 2, 92);
 
   // Controls
   neonPanel(58, 118, 484, 112, color(0, 205, 255));
@@ -749,7 +748,7 @@ void drawInformation(int songElapsed) {
   neonText(nf(remaining, 0, 1) + "s", 493, 66, 25, color(255, 255, 255));
   fill(160, 185, 215);
   textSize(11);
-  text(difficultyNames[difficulty] + "  /  BPM 120", 573, 101);
+  text(difficultyNames[difficulty] + "  /  BPM 120", 540, 101);
 
   // Time progress bar
   float progress = constrain(songElapsed / (float)gameDurationMs, 0, 1);
